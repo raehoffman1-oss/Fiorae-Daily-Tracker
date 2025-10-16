@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fiorae Daily Tracker</title>
+  <meta name="description" content="Daily checklist with auto-reset at midnight, streaks, and editable exercises.">
+  <style>
+    :root{
+      --bg:#d3d3d3;
+      --card:#f0f0f0;
+      --text:#000000;
+      --muted:#333333;
+      --accent:#000000;
+    }
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+    .wrap{min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:24px;box-sizing:border-box}
+    .card{width:100%;max-width:460px;background:var(--card);border-radius:14px;box-shadow:0 4px 16px rgba(0,0,0,.2);padding:18px}
+    h1{margin:0 0 8px;font-size:22px}
+    .meta{color:var(--muted);font-size:13px;margin-bottom:12px}
+    ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+    li{display:flex;align-items:center;gap:10px}
+    input[type=checkbox]{width:22px;height:22px;border-radius:6px;accent-color:#000}
+    .item-text{flex:1}
+    .item-checked{opacity:.6;text-decoration:line-through}
+    .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    button{background:#000;color:#fff;border:0;border-radius:10px;padding:10px 12px;font-weight:600}
+    button.ghost{background:transparent;border:1px solid #000;color:#000}
+    .edit{display:none;flex-direction:column;gap:8px;margin-top:10px}
+    textarea{min-height:120px;border-radius:8px;border:1px solid #bbb;padding:8px;font:inherit}
+    .hint{font-size:12px;color:#222;margin-top:4px}
+    .center{ text-align:center;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="application" aria-label="Fiorae Daily Tracker">
+      <h1>Fiorae Daily Tracker</h1>
+      <div class="meta" id="stats">0 of 7 done today • Streak: 0</div>
+      <ul id="list"></ul>
+      <div class="row">
+        <button id="editBtn" class="ghost">Edit Exercises</button>
+        <button id="resetBtn" class="ghost">Reset Today</button>
+      </div>
+      <div class="edit" id="editArea">
+        <label>Exercises (one per line, top = first):</label>
+        <textarea id="editText"></textarea>
+        <div class="row">
+          <button id="saveEdit">Save</button>
+          <button id="cancelEdit" class="ghost">Cancel</button>
+        </div>
+        <div class="hint">Your changes save to this device only.</div>
+      </div>
+      <div class="center hint">Add to Home Screen to use like an app. Data is local.</div>
+    </div>
+  </div>
+<script>
+// ===== Config & defaults =====
+const DEFAULT_ITEMS = [
+  'Standing Twist Warm Up',
+  '10 Seated Calf Rocks (Heels to Toes)',
+  '10 Seated Clams',
+  '10 High Plank Shoulder Taps',
+  '30 sec Hip Flexor Stretches (kneeling on chair)',
+  '10 Sit To Stands',
+  '10 Wide Stance Frog Hip Hinges'
+];
+
+const KEY_ITEMS   = 'fiorae_items_v2';
+const KEY_STATE   = 'fiorae_state_v2';
+const KEY_STREAK  = 'fiorae_streak_v2';
+const KEY_LASTDAY = 'fiorae_lastday_v2';
+
+// ===== DOM =====
+const listEl   = document.getElementById('list');
+const statsEl  = document.getElementById('stats');
+const editBtn  = document.getElementById('editBtn');
+const resetBtn = document.getElementById('resetBtn');
+const editArea = document.getElementById('editArea');
+const editText = document.getElementById('editText');
+const saveEdit = document.getElementById('saveEdit');
+const cancelEdit = document.getElementById('cancelEdit');
+
+// ===== Storage helpers =====
+function todayKey(){ return new Date().toISOString().slice(0,10); }
+
+function loadItems(){
+  try {
+    const raw = localStorage.getItem(KEY_ITEMS);
+    if (!raw) return DEFAULT_ITEMS.slice();
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr) && arr.length) return arr;
+  } catch(e){}
+  return DEFAULT_ITEMS.slice();
+}
+
+function saveItems(items){ localStorage.setItem(KEY_ITEMS, JSON.stringify(items)); }
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(KEY_STATE);
+    if (!raw) return Array(loadItems().length).fill(false);
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) return arr;
+  }catch(e){}
+  return Array(loadItems().length).fill(false);
+}
+function saveState(state){ localStorage.setItem(KEY_STATE, JSON.stringify(state)); }
+
+function loadStreak(){ return Number(localStorage.getItem(KEY_STREAK) || 0) || 0; }
+function saveStreak(n){ localStorage.setItem(KEY_STREAK, String(n)); }
+
+// ===== Render & logic =====
+function render(){
+  const items = loadItems();
+  const state = loadState();
+  // sync state length in case items changed
+  if (state.length !== items.length){
+    const s = Array(items.length).fill(false);
+    for (let i=0;i<Math.min(state.length, items.length);i++){ s[i]=!!state[i]; }
+    saveState(s);
+  }
+  listEl.innerHTML='';
+  loadState().forEach((checked, i)=>{
+    const li = document.createElement('li');
+    const cb = document.createElement('input'); cb.type='checkbox'; cb.checked=checked; cb.dataset.i=i;
+    const span = document.createElement('span'); span.className='item-text'; span.textContent=loadItems()[i];
+    if (checked) span.classList.add('item-checked');
+    cb.addEventListener('change', onToggle);
+    li.appendChild(cb); li.appendChild(span); listEl.appendChild(li);
+  });
+  updateStats();
+}
+
+function onToggle(e){
+  const i = Number(e.target.dataset.i);
+  const st = loadState();
+  st[i] = e.target.checked;
+  saveState(st);
+  render();
+}
+
+function updateStats(){
+  const done = loadState().filter(Boolean).length;
+  statsEl.textContent = `${done} of ${loadItems().length} done today • Streak: ${loadStreak()}`;
+}
+
+// ===== Edit flow =====
+editBtn.addEventListener('click', ()=>{
+  editText.value = loadItems().join('\n');
+  editArea.style.display = 'flex';
+  window.scrollTo({top:0, behavior:'smooth'});
+});
+cancelEdit.addEventListener('click', ()=> editArea.style.display='none');
+saveEdit.addEventListener('click', ()=>{
+  const newItems = editText.value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if (!newItems.length){ alert('Please enter at least one exercise.'); return; }
+  saveItems(newItems);
+  saveState(Array(newItems.length).fill(false)); // reset progress when list changes
+  editArea.style.display='none';
+  render();
+});
+
+// ===== Reset & midnight rollover =====
+resetBtn.addEventListener('click', ()=>{
+  if (confirm('Reset progress for today?')){
+    saveState(Array(loadItems().length).fill(false));
+    localStorage.setItem(KEY_LASTDAY, todayKey());
+    updateStats(); render();
+  }
+});
+
+function checkForNewDay(){
+  const last = localStorage.getItem(KEY_LASTDAY);
+  const today = todayKey();
+  if (last !== today){
+    // update streak based on yesterday's completion
+    if (last){
+      const st = JSON.parse(localStorage.getItem(KEY_STATE) || '[]');
+      const allDone = Array.isArray(st) && st.length>0 && st.every(Boolean);
+      saveStreak(allDone ? loadStreak()+1 : 0);
+    }
+    // new day: reset state
+    saveState(Array(loadItems().length).fill(false));
+    localStorage.setItem(KEY_LASTDAY, today);
+    updateStats();
+  }
+}
+
+// ===== Init =====
+(function init(){
+  if (!localStorage.getItem(KEY_ITEMS)) saveItems(DEFAULT_ITEMS);
+  if (!localStorage.getItem(KEY_STATE)) saveState(Array(loadItems().length).fill(false));
+  if (!localStorage.getItem(KEY_LASTDAY)) localStorage.setItem(KEY_LASTDAY, todayKey());
+  checkForNewDay();
+  render();
+  setInterval(()=>{ checkForNewDay(); }, 30000);
+})();
+</script>
+</body>
+</html>
